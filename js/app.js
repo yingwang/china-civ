@@ -357,8 +357,8 @@
     x: 220,
     y: -340,
     scale: 0.17, // px per km
-    minScale: 0.09,
-    maxScale: 3.6,
+    minScale: 0.05,
+    maxScale: 3.8,
     anim: null,
   };
 
@@ -385,27 +385,35 @@
   let needsRender = true;
 
   function computeOverviewCamera() {
-    // Fit Mohe (53.6N) down to Hainan Sanya & Xisha Islands (15.5N) cleanly above the bottom Lens Dock
-    const [x0, y0] = lonLatToXY(73.8, 14.8);
+    const isMobile = viewW <= 768;
+    const [x0, y0] = lonLatToXY(73.8, isMobile ? 12.5 : 14.8);
     const [x1, y1] = lonLatToXY(134.8, 53.6);
-    const spanX = Math.abs(x1 - x0) + 500;
-    const spanY = Math.abs(y1 - y0) + 560;
+    const spanX = Math.abs(x1 - x0) + (isMobile ? 180 : 500);
+    const spanY = Math.abs(y1 - y0) + (isMobile ? 420 : 560);
     const s = Math.min(viewW / spanX, viewH / spanY);
     return {
-      x: (x0 + x1) * 0.5 + 120,
-      y: (y0 + y1) * 0.5 - 135,
+      x: (x0 + x1) * 0.5 + (isMobile ? 25 : 120),
+      y: (y0 + y1) * 0.5 - (isMobile ? 90 : 135),
       scale: Math.max(cam.minScale, Math.min(0.45, s)),
     };
   }
 
   function resizeCanvas() {
+    const topbar = document.getElementById("topbar");
+    const stage = document.getElementById("stage");
+    if (topbar && stage) {
+      stage.style.top = topbar.offsetHeight + "px";
+    }
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    viewW = canvas.clientWidth || window.innerWidth;
-    viewH = canvas.clientHeight || window.innerHeight - 54;
+    viewW = stage ? stage.clientWidth : window.innerWidth;
+    viewH = stage ? stage.clientHeight : window.innerHeight - 54;
     canvas.width = Math.round(viewW * dpr);
     canvas.height = Math.round(viewH * dpr);
-    miniCanvas.width = Math.round(208 * dpr);
-    miniCanvas.height = Math.round(162 * dpr);
+    const mRect = miniCanvas.getBoundingClientRect();
+    const mw = mRect.width > 20 ? mRect.width : 208;
+    const mh = mRect.height > 20 ? mRect.height : 162;
+    miniCanvas.width = Math.round(mw * dpr);
+    miniCanvas.height = Math.round(mh * dpr);
     needsRender = true;
   }
 
@@ -443,7 +451,11 @@
     if (hid < 0 || hid >= N) return;
     state.selectedHid = hid;
     renderInspectCard(hid);
-    flyToXY(hx[hid], hy[hid], Math.max(cam.scale, targetScale), instant ? 0 : 540);
+    const s = Math.max(cam.scale, targetScale);
+    const isMobile = viewW <= 768;
+    const tx = isMobile ? hx[hid] : hx[hid] + 140 / s;
+    const ty = isMobile ? hy[hid] - (viewH * 0.22) / s : hy[hid];
+    flyToXY(tx, ty, s, instant ? 0 : 540);
   }
 
   // ========================================================================
@@ -1021,8 +1033,10 @@
   }
 
   function renderMinimap() {
+    const cssW = miniCanvas.width / dpr;
+    const cssH = miniCanvas.height / dpr;
     miniCtx.save();
-    miniCtx.scale(dpr, dpr);
+    miniCtx.scale((dpr * cssW) / MINI_W, (dpr * cssH) / MINI_H);
     miniCtx.fillStyle = "#07121c";
     miniCtx.fillRect(0, 0, MINI_W, MINI_H);
 
@@ -1647,59 +1661,127 @@
       { passive: false }
     );
 
-    // Touch pan/pinch support
+    // Touch 1-finger pan, 1-finger tap-to-inspect, and 2-finger midpoint pinch-to-zoom
     let touchDist = 0;
+    let touchStartX = 0, touchStartY = 0, touchStartTime = 0;
+    let touchMoved = false;
+    let hadMultiTouch = false;
+
     canvas.addEventListener("touchstart", (e) => {
       cam.anim = null;
       if (e.touches.length === 1) {
         dragging = true;
-        lastX = e.touches[0].clientX;
-        lastY = e.touches[0].clientY;
-      } else if (e.touches.length === 2) {
+        touchMoved = false;
+        hadMultiTouch = false;
+        touchStartX = lastX = e.touches[0].clientX;
+        touchStartY = lastY = e.touches[0].clientY;
+        touchStartTime = performance.now();
+      } else if (e.touches.length >= 2) {
         dragging = false;
+        hadMultiTouch = true;
+        touchMoved = true;
         touchDist = Math.hypot(
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
+        lastX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+        lastY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
       }
     }, { passive: true });
 
     canvas.addEventListener("touchmove", (e) => {
       e.preventDefault();
-      if (e.touches.length === 1 && dragging) {
-        const dx = e.touches[0].clientX - lastX;
-        const dy = e.touches[0].clientY - lastY;
+      if (e.touches.length === 1 && dragging && !hadMultiTouch) {
+        const cx = e.touches[0].clientX;
+        const cy = e.touches[0].clientY;
+        if (Math.hypot(cx - touchStartX, cy - touchStartY) > 8) touchMoved = true;
+        const dx = cx - lastX;
+        const dy = cy - lastY;
         cam.x -= dx / cam.scale;
         cam.y += dy / cam.scale;
-        lastX = e.touches[0].clientX;
-        lastY = e.touches[0].clientY;
+        lastX = cx;
+        lastY = cy;
         needsRender = true;
-      } else if (e.touches.length === 2 && touchDist > 0) {
+      } else if (e.touches.length >= 2 && touchDist > 0) {
+        const rect = canvas.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+        const sx = midX - rect.left;
+        const sy = midY - rect.top;
+        const [wxBefore, wyBefore] = screenToWorld(sx, sy);
+
         const nd = Math.hypot(
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
         cam.scale = Math.max(cam.minScale, Math.min(cam.maxScale, cam.scale * (nd / touchDist)));
+        // Anchor world point at current finger midpoint (simultaneous pinch + 2-finger pan!)
+        cam.x = wxBefore - (sx - viewW * 0.5) / cam.scale;
+        cam.y = wyBefore + (sy - viewH * 0.5) / cam.scale;
+
         touchDist = nd;
+        lastX = midX;
+        lastY = midY;
         needsRender = true;
       }
     }, { passive: false });
 
-    canvas.addEventListener("touchend", () => { dragging = false; });
+    canvas.addEventListener("touchend", (e) => {
+      if (e.touches.length === 0) {
+        if (!touchMoved && !hadMultiTouch && performance.now() - touchStartTime < 500) {
+          const rect = canvas.getBoundingClientRect();
+          const [wx, wy] = screenToWorld(touchStartX - rect.left, touchStartY - rect.top);
+          const hid = xyToHid(wx, wy);
+          if (hid >= 0) {
+            state.selectedHid = hid;
+            renderInspectCard(hid);
+          } else {
+            state.selectedHid = -1;
+            document.getElementById("inspect-card").hidden = true;
+          }
+          needsRender = true;
+        }
+        dragging = false;
+        touchDist = 0;
+      } else if (e.touches.length === 1) {
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+        dragging = true;
+      }
+    });
 
-    // Minimap click/drag jump
-    function jumpFromMini(ev) {
+    // Minimap click/drag/touch jump
+    function jumpFromMiniClient(clientX, clientY) {
       const r = miniCanvas.getBoundingClientRect();
-      const [wx, wy] = miniToWorld(ev.clientX - r.left, ev.clientY - r.top);
+      const px = ((clientX - r.left) / Math.max(1, r.width)) * MINI_W;
+      const py = ((clientY - r.top) / Math.max(1, r.height)) * MINI_H;
+      const [wx, wy] = miniToWorld(px, py);
       cam.anim = null;
       cam.x = wx;
       cam.y = wy;
       needsRender = true;
     }
     let miniDrag = false;
-    miniCanvas.addEventListener("mousedown", (e) => { miniDrag = true; jumpFromMini(e); });
-    window.addEventListener("mousemove", (e) => { if (miniDrag) jumpFromMini(e); });
+    miniCanvas.addEventListener("mousedown", (e) => { miniDrag = true; jumpFromMiniClient(e.clientX, e.clientY); });
+    window.addEventListener("mousemove", (e) => { if (miniDrag) jumpFromMiniClient(e.clientX, e.clientY); });
     window.addEventListener("mouseup", () => { miniDrag = false; });
+    miniCanvas.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (e.touches[0]) jumpFromMiniClient(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+    miniCanvas.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      if (e.touches[0]) jumpFromMiniClient(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+
+    const toggleMiniBtn = document.getElementById("toggle-minimap");
+    if (toggleMiniBtn) {
+      toggleMiniBtn.addEventListener("click", () => {
+        const mc = document.getElementById("minimap-card");
+        mc.classList.toggle("mobile-open");
+        resizeCanvas();
+      });
+    }
 
     // Buttons & Toggles
     document.getElementById("btn-home").addEventListener("click", () => flyToPreset("all"));
