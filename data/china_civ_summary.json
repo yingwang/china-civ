@@ -1,0 +1,34 @@
+{
+  "title": "华夏沙盘 · ChinaCiv",
+  "hex_count": 15177,
+  "land_hex_count": 14450,
+  "sea_hex_count": 727,
+  "hex_size_km": 15.9349,
+  "hex_spacing_km": 27.6,
+  "province_count": 34,
+  "city_count": 384,
+  "wonder_count": 78,
+  "pass_count": 14,
+  "resource_belt_count": 38,
+  "resource_hex_count": 212,
+  "bounds_xy": [
+    -2608.2,
+    -3370.2,
+    2194.2,
+    2175.1
+  ],
+  "audit": {
+    "台湾本岛": 62,
+    "澎湖列岛": 4,
+    "钓鱼岛及其附属岛屿": 3,
+    "海南本岛": 57,
+    "东沙群岛": 1,
+    "西沙群岛": 2,
+    "中沙群岛(含黄岩岛)": 2,
+    "南沙群岛(含永暑/美济/太平/曾母暗沙)": 11,
+    "阿克赛钦": 57,
+    "藏南地区(门隅/珞隅)": 118,
+    "香港特别行政区": 2,
+    "澳门特别行政区": 1
+  }
+}
